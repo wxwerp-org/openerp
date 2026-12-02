@@ -110,6 +110,6 @@ builder.Build().Run();
 /// <summary>本地开发固定使用的宿主端口，避免每次启动地址都变。</summary>
 static class DevPorts
 {
-    internal const int Web = 5173;
+    internal const int Web = 5390;
     internal const int Api = 5201;
 }

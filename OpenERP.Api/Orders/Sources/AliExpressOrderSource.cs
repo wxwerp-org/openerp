@@ -212,7 +212,10 @@ public sealed class AliExpressOrderSource(
         var keys = labels.Keys.ToList();
         foreach (var property in element.EnumerateObject())
         {
-            if (consumed.Contains(property.Name))
+            // timeout_left_time、left_send_good_day/hour/min 是随时间递减的倒计时，每次读取都不同，
+            // 保存它们会让同一订单每次同步都被当成已变化。
+            if (consumed.Contains(property.Name) || property.Name == "timeout_left_time" ||
+                property.Name.StartsWith("left_send_good_", StringComparison.Ordinal))
                 continue;
             var name = labels.TryGetValue(property.Name, out var label) ? label.Label : property.Name;
             var group = label.Group ?? "more";

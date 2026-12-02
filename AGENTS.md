@@ -29,19 +29,22 @@
   aspire describe
   ```
 
-- 本地开发端口固定：前端 `https://localhost:5173`、API `https://localhost:5201`、Aspire 控制台 `https://localhost:17000`，启动命令不要加 `--isolated`（会随机端口并隔离机密）。快速验收用仓库外的 `D:\git\openerp-main\accept.cmd [web|api]`（`wsl_accept.sh`）：只改前端用 `web`（同步，Vite 热更新，不重启）；改了后端用 `api`（编译检查、重启、冒烟检查）。
+- 本地开发端口固定：前端 `https://localhost:5390`、API `https://localhost:5201`、Aspire 控制台 `https://localhost:17000`，启动命令不要加 `--isolated`（会随机端口并隔离机密）。快速验收用仓库外的 `D:\git\openerp-main\accept.cmd [web|api]`（`wsl_accept.sh`）：只改前端用 `web`（同步，Vite 热更新，不重启）；改了后端用 `api`（编译检查、重启、冒烟检查）。
 - **例外：如果有人（用户或其他会话）正在同步或修改代码，不要停止、重启或覆盖正在运行的系统。** 此时只报告改动已就绪、尚未重启，由对方决定何时同步。判断依据：`aspire describe` 里有近期被他人启动的实例，或 `~/openerp` 与 Windows 侧的差异不是自己造成的。
 - dev 管理员密码在 .NET User Secrets 里，不要猜测或输入，由用户自己登录。
 - **接入旺销王（AccessToken）：** 调平台接口、同步订单、打印面单等一切联调，都依赖已绑定的旺销王 AccessToken，核心调用方法是 `IPlatformAgentApiClient.InvokeAsync`（说明见 [平台接口调用流程](docs/development.md#平台接口调用流程)）。开始联调前先确认是否已绑定（登录后 `GET /api/erp/order-sync-availability` 的 `configured`，或页面顶部栏的「API权限绑定」）。**未绑定时，不要自己去数据库或容器里找 Token**，请开发者二选一：
   1. 在对话里把 AccessToken 告诉 AI，由 AI 通过 `PUT /api/erp/config` 绑定；
-  2. 自己登录后打开 `/system/erp-binding`（`https://localhost:5173/#/system/erp-binding`）填入并保存。
+  2. 自己登录后打开 `/system/erp-binding`（`https://localhost:5390/#/system/erp-binding`）填入并保存。
 
   绑定之后的开发、联调和验证都由 AI 完成，开发者不需要再手动操作。
+
+  **免绑定联调：** 开发者在对话里给出 AccessToken、只想快速看平台真实返回或验证某个类时，不必绑定、不必登录，用 `OpenERP.DebugTool`（`--accesstoken` 传令牌，只在进程内使用，输出脱敏，不要把令牌写进文件或提交）：`PlatformApiDebugTool` 直接调平台接口看原始响应，`ReflectionDebugTool` 反射调用任意公开类的方法（如订单来源）。用法与示例见 [联调工具](docs/development.md#联调工具)；在 WSL 里用仓库外的 `debug.cmd`（`wsl_debug.sh`）在私有副本运行，不影响正在运行的实例。
 - 前端依赖变更后，`pnpm-lock.yaml` 要在 WSL 用 pnpm 11 重新生成（`rm pnpm-lock.yaml; pnpm install --lockfile-only`），不要放宽 pnpm 的供应链策略。
 
 ## 验收与 PR
 
 - 在任务回复中报告实际验证结果和未验证项。临时验收产物禁止提交到 Git。
+- **内部环境信息只放 `.local/`（已 gitignore，不入库）**：内部测试环境的域名、服务器地址、部署备忘等不得写进代码、工作流、文档、提交信息或 PR/Release 正文；需要时从 `.local/internal-deploy.md` 读取，工作流里用仓库变量或运行时推导。
 - **临时文件一律放仓库根目录的 `temp/`（已加入 `.gitignore`）**：联调打出的真实面单 PDF、探针日志、截图、导出数据等，不要散落在仓库外或其他目录；用完可整体删除。
 - CI 或测试改动须先在本地完成验收，包括验证失败归因，再提 PR。Review 问题修复并验证后才回复和 resolve。
 - 仅由人类开发者合并 PR，合并前须确认 PR head 的所有状态检查通过。

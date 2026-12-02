@@ -41,7 +41,7 @@ aspire start --isolated --launch-profile native
 aspire start
 ```
 
-仓库的 `aspire.config.json` 已指定唯一 AppHost，无需重复指定项目。本地开发使用固定的宿主端口，重启后地址不变：前端 `https://localhost:5173`、API `https://localhost:5201`、Aspire 控制台 `https://localhost:17000`（定义在 [AppHost.cs](../OpenERP.AppHost/AppHost.cs) 的 `DevPorts` 和 AppHost 的 `launchSettings.json`）。因此不要加 `--isolated`：它会随机化端口并隔离用户机密，每次地址都会变，管理员密码也会重新生成；确实需要同时运行第二个实例时才使用。普通后台启动用 `aspire start`；需要终端前台运行时可用 `aspire run`。
+仓库的 `aspire.config.json` 已指定唯一 AppHost，无需重复指定项目。本地开发使用固定的宿主端口，重启后地址不变：前端 `https://localhost:5390`、API `https://localhost:5201`、Aspire 控制台 `https://localhost:17000`（定义在 [AppHost.cs](../OpenERP.AppHost/AppHost.cs) 的 `DevPorts` 和 AppHost 的 `launchSettings.json`）。因此不要加 `--isolated`：它会随机化端口并隔离用户机密，每次地址都会变，管理员密码也会重新生成；确实需要同时运行第二个实例时才使用。普通后台启动用 `aspire start`；需要终端前台运行时可用 `aspire run`。
 
 也可以在安装了 Aspire 扩展的 VS Code 中，选择仓库提供的 `apphost` 启动配置运行；需要 worktree 隔离时使用上面的 CLI 入口。
 
@@ -350,7 +350,7 @@ API 使用 RS256 签发 Bearer access token，`sub` 为用户 UUID，`role` 为 
 **调试前提：先绑定 AccessToken。** 没有绑定时所有平台调用都会失败。未绑定时请二选一，之后的开发、联调和验证交给 AI：
 
 1. 把旺销王 AccessToken 直接告诉 AI，由 AI 绑定；
-2. 自己登录后打开 `/system/erp-binding`（本地为 `https://localhost:5173/#/system/erp-binding`），按向导输入、检测、保存。
+2. 自己登录后打开 `/system/erp-binding`（本地为 `https://localhost:5390/#/system/erp-binding`），按向导输入、检测、保存。
 
 AI 不会也不应该去数据库、容器环境变量里翻 Token；dev 管理员密码同理，由开发者自己登录。
 
@@ -368,13 +368,42 @@ AI 不会也不应该去数据库、容器环境变量里翻 Token；dev 管理�
    - 调用 `aliexpress.trade.seller.orderlist.get`，`param_aeop_order_query` 带 `current_page`、`page_size`（50）、`create_date_start`、`create_date_end`（最近 180 天，格式 `yyyy-MM-dd HH:mm:ss`，平台要求美国太平洋时间），按 `total_page` 翻页。
    - 真实响应（2026-11-25 用店铺 156764 核对）是 `content.aliexpress_trade_seller_orderlist_get_response.result`，其中 `target_list` 和每个订单的 `product_list` 都再包了一层：`target_list.aeop_order_item_dto[]`、`product_list.aeop_order_product_dto[]`（文档里写的是直接数组）。解析会自动展开只含一个数组的包装对象。每个订单已包含商品行（`product_id`、`child_id`、`sku_code`、`product_count`），因此不再逐单调用详情接口。`result.success=false` 或 `error_response` 使整个任务失败，缺订单号、缺商品行或数量无效的订单计入「跳过」。
    - 订单标识为 `AliExpress:店铺编号:平台订单号`，时间保留平台返回的原值，来源标记为 `AliExpress`。
+   - Ozon 订单来源（[OzonOrderSource](../OpenERP.Api/Orders/Sources/OzonOrderSource.cs)，2026-11-27 用店铺 2987956 核对）：调用 `/v4/posting/fbs/list`（v3 已下线），以 `cursor` 翻页，`filter.since/to` 取最近 90 天；订单号为货件号 `posting_number`，列表已含商品行。仅覆盖 FBS 货件，FBO 未接。旺销王的 Ozon 代理响应没有 `content` 字段，而是把平台响应 JSON 文本当作属性名返回，`PlatformAgentApiClient` 会还原。
+   - TikTok 订单来源（`TikTokOrderSource`）：调用 `/order/202309/orders/search`，参数是嵌套的 `query`/`body`，使用 `InvokeJsonAsync` 发送。旺销王会自动补 `shop_cipher`，调用方不传。`code` 非 0 或缺 `data` 使整个任务失败；`data` 没有 `orders` 表示该店无订单；缺订单号、缺商品行的订单计入跳过；同 SKU 的商品件按 SKU 合并成数量，以 `next_page_token` 翻页。2026-12-01 用 `OpenERP.DebugTool` 联调：账号下 42 家 TikTok 店铺（均为 JP），有订单的 2751179（201 单、3 页，无重复）、2802828（99）、2801691（9）、2929206（2）读取成功、无跳过。
+   - Temu（旺销王平台 Temu，agent `temu`）订单来源（[TemuOrderSource](../OpenERP.Api/Orders/Sources/TemuOrderSource.cs)）：与 TemuPop（agent `temupop`）、TemuLocal（agent `temulocal`）是旺销王里三个互相独立的平台，店铺平台与代理不一致时返回 `Shop platform does not match agent API`。全托管没有买家订单，「订单」是平台下给供应商的备货单：调用 `bg.purchaseorderv2.get`（`bg.order.list.*` 对全托管返回 `type not exists`），`pageNo`/`pageSize`（100）翻页，`purchaseTimeFrom/To`（毫秒）取最近 90 天，订单号为 `subPurchaseOrderSn`，商品行在 `skuQuantityDetailList`。旺销王把平台响应以 JSON 文本放在 `content` 里，来源会先还原。2026-12-01 用 16 家真实店铺联调：授权正常的店铺读取全部成功、无跳过；个别请求会遇到「Temu 平台繁忙 SYSTEM_EXCEPTION」，重试即可。联调用 `OpenERP.DebugTool`（见下「联调工具」）。
+   - TemuPop（Temu 半托管）订单来源（[TemuPopOrderSource](../OpenERP.Api/Orders/Sources/TemuPopOrderSource.cs)）：调用 `temupop` 代理（`/agent/temupop/invoke`，Temu、TemuPop、TemuLocal 是旺销王里三个独立平台，各有代理）的 `bg.order.list.v2.get`，`pageNumber`/`pageSize`（100）翻页，`createAfter`/`createBefore` 取最近 90 天（秒级时间戳）。每条记录是父订单（`parentOrderMap`）加子订单（`orderList`），订单号为 `parentOrderSn`，列表已含商品行。平台报错时 `success=false` 且只有 `errorCode`/`errorMsg`，整个任务失败。订单接口属于区域接口，请求必须带 `area`（`US-us`、`US-global`、`EU`，通过 `InvokeInAreaAsync` 放在请求体顶层），来源依次读三个区域并合并；店铺没有某区域的授权时旺销王返回 `shop has no token for this area`，该区域被跳过，三个区域都没有授权则整个任务失败。字段名已对照官方文档核对（`result.totalItemNum`、`pageItems[].parentOrderMap`、`orderList[]`）。旺销王把平台响应作为 JSON 字符串放在 `content` 里，来源会先解析。2026-12-01 用店铺 2826071 核对：读取 115 张订单（128 件）、状态分布与平台一致，重复同步为「未变 115」；店铺 2364677 读取 1173 张全部新增。该账号只有 `US-us` 区域授权。店铺平台与代理不一致时旺销王返回 `Shop platform does not match agent API`。
+   - TemuLocal（Temu 本土）订单来源（[TemuLocalOrderSource](../OpenERP.Api/Orders/Sources/TemuLocalOrderSource.cs)）：调用 `temulocal` 代理（`/agent/temulocal/invoke`，与 Temu、TemuPop 是三个独立平台）的 `bg.order.list.v2.get`，结构与 TemuPop 相同（`parentOrderMap` + `orderList`，订单号 `parentOrderSn`，`result.pageItems` / `result.totalItemNum`），`pageNumber`/`pageSize`（100）翻页，`createAfter`/`createBefore` 取最近 90 天（秒级时间戳）。与 TemuPop 不同：本土代理没有区域网关，站点由旺销王按店铺自动决定，请求不带 `area`；列表没有金额字段，金额不入库。**未做真实联调**：2026-12-01 当前 AccessToken 所属账号下没有 TemuLocal 店铺，只有单元测试（[TemuLocalOrderSourceTests](../OpenERP.Api.Tests/TemuLocalOrderSourceTests.cs)），字段按官方文档编写，有店铺后需用真实返回核对。
+   - Wish 订单来源（[WishOrderSource](../OpenERP.Api/Orders/Sources/WishOrderSource.cs)）：调用 `wish` 代理的 `GET /api/v3/orders`（`api` 为路径模板、`method` 传 `get`），一条记录是一张订单、一个商品行（`product_information`），数量与金额在 `order_payment.general_payment_details`，订单号为 `id`，状态 `state`（APPROVED/SHIPPED/REFUNDED/REQUIRE_REVIEW/DECLINED）。该接口只有 `limit`（取 50，与旺销王自己的同步一致）和 `released_at_min/max`（ISO 8601 UTC），没有页码或游标，所以按放单时间倒序读取，满页后把 `released_at_max` 收缩到该页最早的放单时间继续读，并按 `id` 去重；同一时刻的订单超过一页时无法推进，会记录警告并停止。平台报错时 `code` 非 0、`message` 为原因。时间统一成 `yyyy-MM-ddTHH:mm:ssZ`。**未做真实联调**：当前账号下没有 Wish 店铺，只有单元测试（[WishOrderSourceTests](../OpenERP.Api.Tests/WishOrderSourceTests.cs)），分页行为与平台上限（`limit` 最大值）待有店铺后验证。
+   - Etsy 订单来源（[EtsyOrderSource](../OpenERP.Api/Orders/Sources/EtsyOrderSource.cs)）：订单就是收据（receipt），调用 `etsy` 代理的 `GET /v3/application/shops/{shop_id}/receipts`（`method` 必填，`shop_id` 由旺销王按店铺授权填入，不传），`limit`（100）/`offset` 翻页，`min_created`/`max_created`（秒级）取最近 90 天，`sort_on=created`、`sort_order=desc`；列表已含商品行（`transactions`），订单号为 `receipt_id`，金额是 `amount`/`divisor`，状态 `status`（paid/completed/open/payment processing/canceled，已付款再按 `is_shipped` 区分待发货/已发货）。翻页期间有新订单进来会让偏移错位，同一收据按 `receipt_id` 去重。平台报错体为 `{"error":"…"}`。**未做真实联调**：当前账号下没有 Etsy 店铺，只有单元测试（[EtsyOrderSourceTests](../OpenERP.Api.Tests/EtsyOrderSourceTests.cs)）。
+   - Shopee 订单来源（[ShopeeOrderSource](../OpenERP.Api/Orders/Sources/ShopeeOrderSource.cs)，agent `shopee`，方法 `GET`）：`/order/get_order_list` 只返回订单号和状态，且 `time_from`～`time_to`（`time_range_field=create_time`，秒级时间戳）最长 15 天，所以最近 90 天按 15 天分 6 段，每段用 `cursor`/`next_cursor` 翻页（`page_size` 100，`more=true` 才继续）；再用 `/order/get_order_detail`（`order_sn_list` 每次最多 50 个，必须用 `response_optional_fields` 要求 `item_list`、`total_amount`、`recipient_address` 等，否则只返回基础字段）取商品行与金额。平台报错在响应的 `error`/`message`，`error_auth` 提示重新授权。详情里取不到的订单、没有商品行或数量无效的订单计入跳过。ShopeeGlobal、ShopeeScs 等关联平台在旺销王没有对应的 agent 目录，未接入。**未用真实店铺联调**：2026-12-01 本地授权店铺里没有 Shopee 店铺，只有单元测试。
+   - Lazada、Daraz 订单来源（[LazadaFamilyOrderSource](../OpenERP.Api/Orders/Sources/LazadaFamilyOrderSource.cs)，agent `lazada` / `daraz`）：Daraz 是 Lazada 开放平台的衍生站点，两者共用一份实现，只有平台名与 agent 不同。`/orders/get` 用 `created_after`/`created_before`（ISO 8601，最近 90 天）、`sort_by=created_at` 升序、`offset`/`limit`（100）翻页，列表只有订单本身；商品行用 `/orders/items/get`（`order_ids` 写成 `[1,2]`，每次最多 50 个）读取，平台每个商品件一行，按 SKU 合并成数量。成功响应 `code` 为 `"0"`，其余按错误处理，`IllegalAccessToken` 等提示重新授权；平台时间 `2026-11-20 08:30:15 +0800` 统一成 `2026-11-20T08:30:15+08:00` 保存。LazadaJit 没有对应的 agent 目录，未接入。Daraz 的接口文档把 `limit` 误写成 `limt`，来源按 Lazada 的 `limit` 发送。**未用真实店铺联调**：2026-12-01 本地授权店铺里没有 Lazada、Daraz 店铺，只有单元测试。
+   - Noon、Takealot、Yandex、Yahoo 订单来源（`NoonOrderSource` 等，共用 `AgentJson` 宽松读取；**只有单元测试，未做真实联调**：2026-12-01 本地授权店铺目录里没有这四个平台的店铺，字段与分页以平台文档为准，首次联调须按真实返回核对）：
+     - Noon：先 `/warehouse-platform/v1/warehouses/list` 取全部仓库，再按仓库读 `/fbpi/v1/fbpi-orders/list`（`method` 必须传 `post`；`warehouse_code`、`created_after/before`（UTC ISO）、`limit` 50 放 `params`，翻页游标 `next_token` 放请求顶层的 `query`，由 `InvokeWithQueryAsync` 发送；没有订单时游标也可能非空，以 `orders` 为空或游标不变结束）。订单号取 `mp_order_nr`，`fbpi_order_nr` 作平台子单号和标识；商品行没有数量，每行一件，已取消行标记停用且不计入金额。
+     - Takealot：没有订单列表，用 `resources.sales.Sales.on_get`（销售明细）读最近 90 天（`order_date__gte/lte` 取南非 UTC+2 的日期，`continuation_token` 翻页，`limit` 100），响应正文是 JSON 文本。同一 `order_id` 的多行读完所有分页后归并成一个订单；读取数按订单计。`selling_price` 按单价处理（ZAR），该口径待真实数据确认。
+     - Yandex：一个旺销王店铺对应账号下全部 campaign，先 `getCampaigns` 再按 campaign 调 `getOrders`（`path.campaignId`；日期 `dd-MM-yyyy`，按 30 天窗口读最近 90 天，`page`/`pageSize` 50 翻页，用 `pager.pagesCount` 判断结束）。平台报错体为 `status=ERROR` + `errors`。
+     - Yahoo：XML 接口，旺销王转成 JSON（单个子节点是对象）。先 `orderList`（`Search.Condition.OrderTimeFrom/To` 为日本时间 `yyyyMMddHHmmss`，`Start`/`Result` 500 翻页）取订单号，再逐单 `orderInfo` 取商品行；`Result.Status=NG` 或 `Error` 节点为平台报错，`OrderStatus` 等代码原样保存。
+   - Momo、Voghion、AeRu、Sugumart 订单来源（`MomoOrderSource` 等，共用 `PlatformJson`、`PlatformFailure`、`PlatformTime`；**只有单元测试，未做真实联调**：2026-12-01 本地授权店铺目录里只有 Temu、TemuPop、TikTok 店铺，没有这四个平台的店铺，字段、分页与金额单位以平台文档为准，首次联调须按真实返回核对；MomoScm、VoghionScm 没有对应的平台接口目录，未接入）：
+     - Momo：`/VendorApi/OrderQuery`（`method` 传 `post`）。日期区间最长 30 天，按台北时间（UTC+8）把近 90 天分成 3 个窗口，`fromDate/toDate` 用 `yyyy/MM/dd`，`pageIndex` 从 1 翻页、`maxPerPage` 取 100，`orderStatus/deliveryType/storeDeliveryType` 传 `All`。`content.errorMessage` 非空即失败；订单号 `orderNo`，品项 `listItem` 每项一个商品行；接口没有下单时间，只有出货日期（`yyyy/MM/dd` 会改成 `yyyy-MM-dd`）；币种按 TWD，`orderAmount` 当作品项金额（单价未知，不填）。
+     - Voghion：`/order/orderList`（`method` 传 `post`，必填 `operator`）。接口没有分页和时间范围，只能按 `status`（10 待发货～70 已退款）筛选，因此 7 个状态各查一次；返回的是订单明细行，按主单号 `orderId` 合并成订单（`settlePrice` 合计为订单金额）；`data` 可能是数组也可能多包一层 `data.data`；`rtn_code` 不是 `0000` 或 `success=false` 即失败；没有下单时间，只有支付成功时间。
+     - AeRu：`/seller-api/v1/order/get-order-list`（`method` 传 `post`）。`page` 从 1 翻页、`page_size` 50，`date_start/date_end` 取近 90 天创建的订单；列表已含 `order_lines`；金额（`item_price`、`total_amount`）单位是分，换算成元；`content.error` 非空即失败；时间保留带偏移的 ISO 原值。
+     - Sugumart（露天跨境，`PlatformTypeEnum.Sugumart = 74`）：旺销王的 Sugumart 代理把 HTTP 方法写在 `api` 里（`GET /openapi/v1/orders`），路径参数放 `params`。先按 `limit` 100/`offset` 翻页列出近 90 天（`created_from/to`）的订单摘要，再逐单 `GET /openapi/v1/orders/{order_id}` 读取商品行和履约信息；订单号取 `ruten_order_id`；`content.success=false` 或带 `error` 即失败。
+     - 以上平台报告授权类错误（文本含 access_token、unauthorized、授权等）时统一提示「该店铺的平台授权已失效，请在旺销王重新授权后重试」；旺销王返回的授权失效提示原样传出。
 6. 订单快照交给 `OrderStore` 保存，步骤与其他平台相同。新增平台时实现 `IPlatformOrderSource`（需要时再给 `PlatformAgentApiClient` 增加平台的调用约定）并在 `Program.cs` 注册。
 
 验证状态：订单同步（2026-11-25）和面单打印（2026-11-26，见 [订单打印面单](order-label-printing.md)）都已用真实 AccessToken 和店铺联调过；平台响应字段以真实返回为准，新接口先小范围试一次再写解析。
 
+各平台的对接与验证状态、新增平台的步骤和联调踩过的坑见 [订单同步：平台对接与验证指南](order-sync-platforms.md)。
+
+#### 联调工具
+
+`OpenERP.DebugTool` 是命令行联调工具（不在 `OpenERP.slnx`、不随产品发布）：用 `--accesstoken` 直接带旺销王 AccessToken，不需要登录系统，也不需要把令牌绑定进系统；令牌只在进程内使用，输出里脱敏。入口：`dotnet run --project OpenERP.DebugTool -- --debuger <工具> …`（或 WSL 里用仓库外的 `debug.cmd` 在私有副本运行，不影响正在运行的实例）。
+
+- `PlatformApiDebugTool`：直接调平台接口并打印旺销王原始响应（含 `message`，`PlatformAgentApiClient` 会把它改写成通用提示）。例：`--debuger PlatformApiDebugTool --accesstoken xxx --platform temu --sid 2915917 --api bg.purchaseorderv2.get --param pageNo=1 --param pageSize=3`；嵌套参数用 `--params '{…}'`，`--out 文件` 保存完整响应。
+- `ReflectionDebugTool`：反射调用 `OpenERP.Api` 里任意公开类的方法，不用写测试类。`--list 关键字` 查类和方法；构造参数自动注入（HttpClient、IPlatformAgentApiClient、IErpClient、IErpTokenStore 等），方法参数用 `--args '[json…]'`。例：`--type TemuOrderSource --method ReadOrdersAsync --args '[{"Sid":2915917,"Platform":"Temu","Name":"x"},null]'`。
+
 ### 订单同步边界
 
-- 订单同步抽象为 `IPlatformOrderSource`：每个平台一个实现，读取某家店的订单并转换为统一的订单快照，同步任务、进度和定时调度只依赖该契约，不关心各平台不同的订单结构。`PlatformOrderSources` 按平台名称解析实现，目前内置 AliExpress。
+- 订单同步抽象为 `IPlatformOrderSource`：每个平台一个实现，读取某家店的订单并转换为统一的订单快照，同步任务、进度和定时调度只依赖该契约，不关心各平台不同的订单结构。`PlatformOrderSources` 按平台名称解析实现，目前内置 AliExpress、Temu、TemuPop、TemuLocal、Wish、Etsy 等（以 `Program.cs` 注册为准）。
 - 店铺沿用授权店铺目录里的 Sid，订单、员工分配、定时同步都以「平台 + Sid」识别店铺。订单主单以 `平台:店铺编号:平台订单号` 标识；平台子单和商品行关联主单，订单时间保留平台原值及来源。
 - API 在 Development 启动时应用 EF Core 迁移。
 - 完整读取并校验列表和详情后才写库；读取失败时不保存本批结果，数据库保存失败时整批回滚。
