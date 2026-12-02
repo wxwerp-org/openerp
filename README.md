@@ -2,6 +2,39 @@
 
 OpenERP 帮助你查看私有 ERP 中的店铺与平台授权状态，通过平台接口将历史订单同步到本地，并按店铺核对订单数和商品件数。
 
+## 界面预览
+
+![工作台](docs/images/screenshot-dashboard.webp)
+
+![API 权限绑定：填写旺销王 AccessToken](docs/images/screenshot-api-binding.webp)
+
+![平台 API 能力：查看各平台可调用的接口](docs/images/screenshot-platform-api.webp)
+
+## 获取源码
+
+源码托管在 GitHub：<https://github.com/wxwerp-org/openerp>。仓库是公开的，任何人都可以只读拉取，不需要账号：
+
+```bash
+git clone https://github.com/wxwerp-org/openerp.git
+```
+
+你手里的压缩包是某个时间点的源码快照，不含 Git 历史，不能直接 `git pull` 更新；要拿最新代码请重新克隆。
+
+**只读，不能直接推送。** 外部使用者没有写权限，不能向仓库推送，`main` 分支也受保护，只能通过 Pull Request 合并。想贡献代码，请先 Fork，在自己的 Fork 里修改，再向本仓库提交 Pull Request，约定见[贡献指南](CONTRIBUTING.md)。
+
+## 用 WorkBuddy 直接开发
+
+下载并解压源码压缩包后，开发者不需要手动配置环境，用 WorkBuddy 打开就能开发：
+
+1. 把压缩包解压到任意文件夹。
+2. 打开 WorkBuddy，顶部选择「开发」。
+3. 点击输入框左下角的「选择工作空间」，选中刚解压出来的文件夹。
+4. 直接对它说想做什么，例如「帮我把项目跑起来」，它会按项目里的说明启动并开始开发。
+
+![在 WorkBuddy 里选择「开发」并选择工作空间](docs/images/workbuddy-open-workspace.webp)
+
+**首次使用需要多等一会儿。** 第一次启动时，AI 会先下载并安装运行所需的依赖，包括数据库、WSL 等，通常需要等待几分钟，网络较慢时可能更久。这期间请不要关闭窗口或中断它，装好之后再次启动会快很多。
+
 ## 快速开始
 
 **在本机运行或修改代码**：把项目文件夹交给编码助手，说一句「帮我把项目跑起来」。助手会先问你选哪种运行方式，并先征得你同意再安装缺少的工具，然后按[助手启动指南](.agents/skills/openerp-startup/SKILL.md)启动、尝试打开并验证页面，最后给出可点击的地址。自行开发步骤见[开发说明](docs/development.md)，生产部署见[部署说明](docs/deployment.md)。
